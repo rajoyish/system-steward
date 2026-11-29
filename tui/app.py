@@ -14,7 +14,7 @@ from textual.containers import Grid, Horizontal, Vertical, VerticalScroll
 from textual.css.query import NoMatches
 from textual.screen import ModalScreen
 from textual.theme import Theme
-from textual.widgets import Button, ContentSwitcher, DataTable, Footer, Input, Label, Static, Tab, Tabs
+from textual.widgets import Button, ContentSwitcher, DataTable, Footer, Input, Label, ProgressBar, Static, Tab, Tabs
 
 from app_identity import APP_NAME, AUTHOR, BRAND, VERSION
 from dashboard import (BAD, CLEANUP_TOOLS, DIM, GOOD, INFO, METRICS, MUTED, TOOLS, WARN, DashboardCard, DashboardView,
@@ -147,6 +147,7 @@ class SystemStewardApp(App):
                 with Horizontal(id="explore-navigation"):
                     yield Tabs(*(Tab(f"{GROUP_ICONS[group]} {group if group != 'All' else 'All'}", id=group)
                                  for group in GROUPS), active="All", id="navigation")
+                yield ProgressBar(total=None, show_eta=False, id="scan-progress")
                 with Horizontal(id="inspector-panes"):
                     yield FilesTable(id="files", cursor_type="row", zebra_stripes=True, show_row_labels=False)
                     with VerticalScroll(id="details"):
@@ -320,6 +321,10 @@ class SystemStewardApp(App):
         if not finished:
             title.append(f"   ◐ measuring {done}/{count}", style=WARN)
         self.paint("scope-title", title, self.query_one("#scope-title", Label))
+        progress = self.query_one("#scan-progress", ProgressBar)
+        progress.display = not finished
+        if not finished:
+            progress.update(total=max(1, count), progress=done)
         where = display_path(self.root) if self.root else Text("App caches, developer folders and projects")
         location = self.root or ("/System/Volumes/Data" if Path("/System/Volumes/Data").exists() else Path.home().anchor or "/")
         try:

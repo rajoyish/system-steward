@@ -8,7 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from textual.widgets import Button, Checkbox, Input, Select
 
@@ -89,8 +89,10 @@ class SessionTests(unittest.TestCase):
                 self.assertGreater(self.session.remaining, 3595)
                 with self.assertRaises(RuntimeError):
                     self.session.start(plan)
-                spawn.assert_called_once_with(plan.argv, cwd=plan.cwd, stdin=subprocess.DEVNULL,
-                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+                # On macOS, process identity checks run `ps` through the same patched Popen: count launches only.
+                launches = [c for c in spawn.call_args_list if c.args and c.args[0] == plan.argv]
+                self.assertEqual(launches, [call(plan.argv, cwd=plan.cwd, stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)])
                 self.session.stop()
             self.assertFalse(self.session.running)
             self.assertIn("stopped", self.session.status())

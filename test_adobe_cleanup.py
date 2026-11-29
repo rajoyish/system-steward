@@ -125,10 +125,14 @@ class AdobeCleanupTests(unittest.TestCase):
         for command in ("/Applications/Adobe Photoshop 2026/Adobe Photoshop 2026.app/Contents/MacOS/Adobe Photoshop 2026",
                         "/Applications/Utilities/Adobe Creative Cloud/ACC/Creative Cloud.app/Contents/MacOS/Creative Cloud",
                         "/Library/Application Support/Adobe/Adobe Desktop Common/ADS/Adobe Desktop Service",
-                        "photoshop.exe", "creative cloud.exe", "ccxprocess.exe", "adobe desktop service.exe"):
+                        "photoshop.exe", "creative cloud.exe", "adobe desktop service.exe"):
             with self.subTest(command=command), patch("adobe_cleanup.running_process_names", return_value=[command]):
                 self.assertTrue(adobe_running())
-        for unrelated in (["/bin/zsh", "/usr/bin/python3"], ["explorer.exe", "python.exe", "bridgehost.exe"]):
+        helpers = ["/Applications/Utilities/Adobe Creative Cloud Experience/CCXProcess/CCXProcess.app/Contents/MacOS/"
+                   "Creative Cloud Content Manager.node",
+                   "/Library/Application Support/Adobe/Adobe Desktop Common/IPCBox/AdobeIPCBroker.app/Contents/MacOS/AdobeIPCBroker",
+                   "ccxprocess.exe", "adobeipcbroker.exe"]
+        for unrelated in (["/bin/zsh", "/usr/bin/python3"], ["explorer.exe", "python.exe", "bridgehost.exe"], helpers):
             with self.subTest(names=unrelated), patch("adobe_cleanup.running_process_names", return_value=unrelated):
                 self.assertFalse(adobe_running())
         with patch("adobe_cleanup.running_process_names", side_effect=OSError("blocked")):

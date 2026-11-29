@@ -111,8 +111,9 @@ SelectionList > .selection-list--button { color: #334b5d; background: #334b5d; }
 SelectionList > .selection-list--button-highlighted { color: #526b7e; background: #526b7e; }
 SelectionList > .selection-list--button-selected { color: #71e5bb; background: #234b46; }
 SelectionList > .selection-list--button-selected-highlighted { color: #71e5bb; background: #234b46; }
-#cleanup-progress { height: 1; width: 100%; }
-#cleanup-progress Bar { width: 1fr; }
+#cleanup-progress, #scan-progress, #maintenance-progress { height: 1; width: 100%; }
+#cleanup-progress Bar, #scan-progress Bar, #maintenance-progress Bar { width: 1fr; }
+#scan-progress { padding: 0 1; }
 #cleanup-details { width: 1fr; min-width: 24; padding: 1 2; }
 #group-detail { height: auto; margin-bottom: 2; }
 #preserved { height: auto; color: #71e5bb; margin-bottom: 2; }

@@ -6,6 +6,7 @@ executable, so a PID that the OS has since reused for an unrelated program is ne
 terminated as ours.
 """
 import json
+import ntpath
 import os
 from pathlib import Path
 import time
@@ -52,7 +53,7 @@ def process_alive(pid: object) -> bool:
 def owned_executable(exe: str | None) -> bool:
     if not exe:
         return False
-    name = os.path.basename(str(exe)).lower()
+    name = ntpath.basename(str(exe)).lower()  # ntpath splits on both / and \\
     if name.endswith(".exe"):
         name = name[:-4]
     return name == "caffeinate" or name.startswith("python")

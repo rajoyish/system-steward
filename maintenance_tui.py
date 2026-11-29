@@ -8,7 +8,7 @@ from rich.text import Text
 from textual import on
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen, Screen
-from textual.widgets import Button, DataTable, Footer, Input, Label, RichLog, Select, SelectionList, Static
+from textual.widgets import Button, DataTable, Footer, Input, Label, ProgressBar, RichLog, Select, SelectionList, Static
 
 from app_identity import BRAND
 import native_maintenance as maintenance
@@ -88,6 +88,7 @@ class MaintenanceScreen(Screen):
                 yield Select([(f"Every {n}s", n) for n in (3, 5, 10, 30)], value=5, allow_blank=False, id="health-interval")
                 yield Button("↻ Refresh", id="maintenance-refresh")
             yield Static("", id="maintenance-summary")
+            yield ProgressBar(total=None, show_eta=False, id="maintenance-progress")
             yield Input(placeholder="Folder to analyze / scan for developer artifacts", value=str(self.start_root or maintenance.default_project_root(self.home)), id="maintenance-path")
             yield Static("", id="maintenance-note")
             yield DataTable(id="health-table", cursor_type="row", zebra_stripes=True)
@@ -105,6 +106,7 @@ class MaintenanceScreen(Screen):
         yield Footer()
 
     def on_mount(self):
+        self.hide_progress()
         table = self.query_one("#health-table", DataTable)
         table.add_column("METRIC", width=36)
         table.add_column("VALUE")
@@ -119,6 +121,15 @@ class MaintenanceScreen(Screen):
 
     def show(self, identifier, visible):
         self.query_one("#" + identifier).display = visible
+
+    def progress(self, total=None, done=0):
+        """Show the progress bar: total=None animates it while the amount of work is still unknown."""
+        bar = self.query_one("#maintenance-progress", ProgressBar)
+        bar.display = True
+        bar.update(total=max(1, total) if total is not None else None, progress=min(done, total or 0))
+
+    def hide_progress(self):
+        self.query_one("#maintenance-progress", ProgressBar).display = False
 
     def configure(self):
         native = self.kind in {"clean", "purge", "installer", "uninstall", "optimize"}
@@ -196,6 +207,8 @@ class MaintenanceScreen(Screen):
                 root = Path(self.query_one("#maintenance-path", Input).value).expanduser().absolute()
                 if kind == "purge" and not root.is_dir():
                     raise ValueError("Choose an existing project folder, then refresh.")
+                self.query_one("#maintenance-summary", Static).update("◐ Finding items…")
+                self.progress()
                 groups, warnings = await asyncio.to_thread(maintenance.discover, kind, self.home, root, cancel)
                 if cancel.is_set():
                     return
@@ -205,6 +218,7 @@ class MaintenanceScreen(Screen):
                 while not scan.finished.is_set():
                     done = sum(e.status not in {"queued", "scanning"} for e in entries)
                     self.query_one("#maintenance-summary", Static).update(f"◐ Measuring {done}/{len(entries)} locations…")
+                    self.progress(len(entries), done)
                     await asyncio.sleep(.15)
                 self.measurements = {Path(e.path): e for e in entries}
                 widget = self.query_one("#maintenance-list", SelectionList)
@@ -268,6 +282,7 @@ class MaintenanceScreen(Screen):
         finally:
             if not cancel.is_set():
                 self.fetching = False
+                self.hide_progress()
                 self.update_selection()
 
     @on(SelectionList.SelectedChanged, "#maintenance-list")
@@ -362,6 +377,8 @@ class MaintenanceScreen(Screen):
         for identifier in ("maintenance-feature", "maintenance-refresh", "maintenance-path", "maintenance-list", "maintenance-all", "maintenance-none", "touchid-enable", "touchid-disable"):
             self.query_one("#" + identifier).disabled = value
         self.query_one("#maintenance-stop", Button).disabled = not value
+        if not value:
+            self.hide_progress()
         self.update_selection()
 
     async def execute_actions(self, actions):
@@ -377,7 +394,8 @@ class MaintenanceScreen(Screen):
             for action in actions:
                 if self.stop_requested:
                     break
-                self.query_one("#maintenance-summary", Static).update(Text("◐ " + action.title))
+                self.query_one("#maintenance-summary", Static).update(Text(f"◐ {completed + 1}/{len(actions)} · {action.title}"))
+                self.progress(len(actions), completed)
                 log.write(Text(system_actions.action_details(action)))
                 await system_actions.run_action(action, lambda line: log.write(Text(line)))
                 completed += 1
@@ -395,6 +413,7 @@ class MaintenanceScreen(Screen):
         log = self.query_one("#maintenance-log", RichLog)
         log.clear()
         self.query_one("#maintenance-summary", Static).update("◐ Waiting for administrator authorization…")
+        self.progress()
         try:
             await system_actions.apply_touchid(plan, lambda line: log.write(Text(line)))
             self.query_one("#maintenance-summary", Static).update("✓ Touch ID configuration verified. Refresh to check status.")
@@ -424,11 +443,13 @@ class MaintenanceScreen(Screen):
                 output = await asyncio.to_thread(subprocess.check_output, ["/bin/ps", "-axo", "command="], text=True)
                 if any(str(p) + "/" in output for p in apps):
                     raise RuntimeError("A selected app is running. Quit it and refresh before trying again.")
-            for group in chosen:
+            for index, group in enumerate(chosen):
                 if self.stop_requested:
                     results.append("Stopped. Remaining groups were kept.")
                     break
-                self.query_one("#maintenance-summary", Static).update(Text(f"Moving to {TEXT.trash_title}: " + group.label))
+                self.query_one("#maintenance-summary", Static).update(
+                    Text(f"◐ {index + 1}/{len(chosen)} · Moving to {TEXT.trash_title}: " + group.label))
+                self.progress(len(chosen), index)
                 try:
                     moved = []
                     if any(p.suffix == ".app" for p in group.targets):

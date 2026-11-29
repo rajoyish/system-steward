@@ -24,6 +24,11 @@ ADOBE_PROCESS = re.compile(
     r"(?:^|[/\\])(?:Adobe[^/\\]*|Creative Cloud[^/\\]*|Lightroom[^/\\]*|Photoshop[^/\\]*|"
     r"Illustrator[^/\\]*|InDesign[^/\\]*|After Effects[^/\\]*|Premiere[^/\\]*|Audition[^/\\]*|"
     r"Media Encoder[^/\\]*|Bridge|CCXProcess|Core ?Sync|CCLibrary)(?:[/\\]|\.exe|$)", re.I)
+# Always-on helpers with no window, so Command-Q / File > Exit cannot close them: CCXProcess starts at
+# login from a LaunchAgent (Windows: a startup task) and AdobeIPCBroker outlives Creative Cloud. Neither
+# uses the media caches cleared here, so they must not block cleanup forever.
+BACKGROUND_HELPER = re.compile(
+    r"(?:^|[/\\])(?:CCXProcess(?:[/\\]|\.exe$|$)|AdobeIPCBroker(?:\.exe)?$)", re.I)
 
 if sys.platform == "win32":
     QUIT_LINES = ("Exit with File > Exit, then relaunch before resuming work.",
@@ -104,7 +109,8 @@ def running_process_names() -> list[str]:
 
 
 def adobe_running() -> bool:
-    return any(ADOBE_PROCESS.search(line.strip()) for line in running_process_names())
+    return any(ADOBE_PROCESS.search(name) and not BACKGROUND_HELPER.search(name)
+               for name in map(str.strip, running_process_names()))
 
 
 def approved_cache(library: Path, path: Path) -> bool:

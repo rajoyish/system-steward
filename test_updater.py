@@ -1,7 +1,8 @@
 """Update check tests: no network (fetches are injected) and a throwaway state folder."""
 import asyncio
 import json
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -21,8 +22,9 @@ NEXT = bump(VERSION)
 
 
 def channel(name, root=None):
+    # An explicit root is a Windows install folder: PureWindowsPath joins it with "\\" on every OS.
     return updater.Channel(name, {"scoop": "Scoop", "winget": "winget", "brew": "Homebrew"}[name],
-                           Path(root or tempfile.gettempdir()))
+                           PureWindowsPath(root) if root else Path(tempfile.gettempdir()))
 
 
 def serving(version):
@@ -126,7 +128,7 @@ class CheckTests(StateTestCase):
 
 class ScriptTests(unittest.TestCase):
     def test_scoop_script_updates_buckets_then_app_then_relaunches(self):
-        root = Path(r"C:\Users\Me\scoop\apps\system-steward\current")
+        root = PureWindowsPath(r"C:\Users\Me\scoop\apps\system-steward\current")
         update = updater.Update(channel("scoop", root), VERSION, NEXT)
         with patch("updater.shutil.which", return_value=r"C:\Users\Me\scoop\shims\scoop.cmd"):
             script = updater.windows_script(update, ["C:\\100% done", 'bad"arg'])
@@ -144,6 +146,7 @@ class ScriptTests(unittest.TestCase):
         self.assertIn(f'call "winget.exe" "upgrade" "--id" "{updater.WINGET_ID}" "--exact" "--source" "winget"', script)
         self.assertTrue(script.rstrip().endswith('call "C:\\Apps\\System Steward\\system-steward.cmd"'))
 
+    @unittest.skipUnless(sys.platform == "win32", "the \"oem\" codec and shutil.which on win32 need real Windows")
     def test_windows_apply_writes_script_and_requests_launcher_update(self):
         update = updater.Update(channel("scoop"), VERSION, NEXT)
         with tempfile.TemporaryDirectory() as folder, \
