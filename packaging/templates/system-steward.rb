@@ -11,12 +11,12 @@ class SystemSteward < Formula
   # plistlib, platform.mac_ver() and with them ensurepip. Homebrew's expat supplies the symbols.
   depends_on "expat"
   depends_on :macos
-  depends_on "python@3.13"
+  depends_on "python@3.15"
 
 {{RESOURCES}}
 
   def install
-    python = Formula["python@3.13"].opt_bin/"python3.13"
+    python = Formula["python@3.15"].opt_bin/"python3.15"
     expat_lib = Formula["expat"].opt_lib
 
     # The pinned requirements are pure-Python wheels: install them offline, exactly as pinned.
