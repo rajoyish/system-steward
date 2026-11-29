@@ -14,7 +14,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Version,
-    [string]$PythonVersion = "3.13.9",
+    [string]$PythonVersion = "3.15.2",
     [string]$OutDir = "dist"
 )
 $ErrorActionPreference = "Stop"

@@ -27,7 +27,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  PYTHON_VERSION: "3.13"
+  # Must match the minor version of build.ps1's embeddable Python (the Windows build checks this).
+  # The Homebrew formula pins its own Python separately.
+  PYTHON_VERSION: "3.15"
 
 jobs:
   source:

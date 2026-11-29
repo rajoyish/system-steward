@@ -6,6 +6,10 @@ class SystemSteward < Formula
   sha256 "{{SOURCE_SHA256}}"
   license "{{LICENSE}}"
 
+  # Homebrew's Python bottles can be built against a newer libexpat than the running macOS ships
+  # (e.g. macOS 26.0.1 lacks _XML_SetAllocTrackerActivationThreshold), which breaks pyexpat,
+  # plistlib, platform.mac_ver() and with them ensurepip. Homebrew's expat supplies the symbols.
+  depends_on "expat"
   depends_on :macos
   depends_on "python@3.13"
 
@@ -13,22 +17,32 @@ class SystemSteward < Formula
 
   def install
     python = Formula["python@3.13"].opt_bin/"python3.13"
-    system python, "-m", "venv", libexec/"venv"
+    expat_lib = Formula["expat"].opt_lib
 
     # The pinned requirements are pure-Python wheels: install them offline, exactly as pinned.
     wheels = buildpath/"wheels"
     wheels.mkpath
     resources.each do |r|
-      r.fetch
+      # `brew install` downloads every resource before the sandboxed build starts; fetching again
+      # here would take a download lock in var/homebrew/locks, which the build sandbox denies.
+      r.fetch unless r.downloaded?
       cp r.cached_download, wheels/File.basename(r.url)
     end
-    system libexec/"venv/bin/python", "-m", "pip", "install", "--no-deps", "--no-index",
-           "--disable-pip-version-check", *Dir[wheels/"*.whl"]
+    with_env(DYLD_LIBRARY_PATH: expat_lib) do
+      system python, "-m", "venv", libexec/"venv"
+      system libexec/"venv/bin/python", "-m", "pip", "install", "--no-deps", "--no-index",
+             "--disable-pip-version-check", *Dir[wheels/"*.whl"]
+    end
 
     (libexec/"app").install Dir["*.py"], "tui", "platforms", "system_steward.tcss"
     (bin/"system-steward").write <<~SH
       #!/bin/bash
-      exec "#{libexec}/venv/bin/python" "#{libexec}/app/system_steward.py" "$@"
+      python="#{libexec}/venv/bin/python"
+      # Use Homebrew's expat only when the system libexpat is too old for this Python's pyexpat.
+      if ! "$python" -c "import pyexpat" >/dev/null 2>&1; then
+        export DYLD_LIBRARY_PATH="#{expat_lib}${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+      fi
+      exec "$python" "#{libexec}/app/system_steward.py" "$@"
     SH
     chmod 0755, bin/"system-steward"
   end
