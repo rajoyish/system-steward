@@ -37,8 +37,8 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       - id: version
@@ -48,7 +48,7 @@ jobs:
           version="${REQUESTED#v}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           python packaging/release.py source "$version" dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: source
           path: dist/*.tar.gz
@@ -58,13 +58,13 @@ jobs:
     needs: source
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       - shell: pwsh
         run: ./packaging/windows/build.ps1 -Version "${{ needs.source.outputs.version }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: |
@@ -79,13 +79,13 @@ jobs:
       VERSION: ${{ needs.source.outputs.version }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: master
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
@@ -111,7 +111,7 @@ jobs:
             git commit -m "chore(release): publish $VERSION to Homebrew, Scoop and winget"
             git push origin HEAD:master
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: winget-manifests
           path: packaging/winget/manifests/r/RajeshBudhathoki/SystemSteward/${{ needs.source.outputs.version }}
@@ -122,7 +122,7 @@ jobs:
     env:
       WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: winget-manifests
           path: manifests
