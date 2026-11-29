@@ -94,6 +94,67 @@ Tabs:focus Tab.-active { background: #223e3d; }
 .narrow #storage-hint { display: none; }
 .narrow #dashboard { padding: 0 1 1 1; }
 
+/* ── Homebrew ─────────────────────────────────────────────────────────── */
+/* Colours come from the theme (registered in tui/app.py), so a theme change restyles this view. */
+#homebrew { height: 1fr; padding: 0 2 1 2; }
+#hb-status { width: 1fr; height: 1; color: $text-muted; text-style: none; }
+#hb-status { text-overflow: ellipsis; text-wrap: nowrap; }
+#hb-heading Button { margin-left: 1; }
+#hb-progress { height: 1; width: 100%; margin-top: 1; }
+#hb-progress Bar { width: 1fr; }
+#hb-empty { height: auto; margin-top: 1; padding: 1 2; }
+#hb-empty-title { height: 1; text-style: bold; color: $foreground; margin-bottom: 1; }
+#hb-empty-message { height: auto; color: $text-muted; }
+#hb-content { height: auto; }
+/* Overview: cards across the top, then a bar showing how the total splits. */
+#hb-cards { grid-rows: 6; }
+.hb-card { width: 1fr; height: 100%; min-width: 0; padding: 0 1; border: round $panel-lighten-1; background: $surface; }
+.hb-card:hover { border: round $primary-muted; }
+.hb-card-top { height: 1; }
+.hb-card-title { width: 1fr; height: 1; color: $text-muted; text-style: bold; }
+.hb-card-size { width: 12; height: 1; color: $foreground; text-style: bold; text-align: right; }
+.hb-card-size.-medium { color: $accent; }
+.hb-card-size.-large { color: $warning; }
+.hb-card-size LoadingIndicator { color: $text-muted; background: $surface; }
+.hb-card-meter { height: 1; text-wrap: nowrap; }
+.hb-card-path { height: 1; color: $text-muted; text-overflow: ellipsis; text-wrap: nowrap; }
+.hb-card-description { height: 1; color: $foreground-darken-1; text-style: none; text-overflow: ellipsis; text-wrap: nowrap; }
+#hb-split-panel { height: auto; margin-top: 1; padding: 0 1; border: round $panel-lighten-1; background: $surface; }
+#hb-split-panel .eyebrow { margin-bottom: 0; }
+#hb-split { height: 1; margin-top: 1; }
+#hb-legend { height: auto; color: $text-muted; }
+/* Package table beside "Worth a look". */
+#hb-panels { height: 24; margin-top: 1; }
+#hb-packages-panel { width: 3fr; margin-right: 1; padding: 0 1; border: round $panel-lighten-1; background: $surface; }
+#hb-packages-panel .section-heading { height: 3; margin: 0; }
+#hb-packages-panel .section-heading .eyebrow { width: 1fr; margin: 1 0 0 0; }
+#hb-search { width: 28; height: 3; border: tall transparent; background: $panel; }
+#hb-search:focus { border: tall $primary; }
+#hb-table { height: 1fr; background: $surface; }
+#hb-table-actions { height: 1; margin-top: 1; }
+#hb-table-actions Button { margin-right: 1; }
+.hb-hint { width: 1fr; color: $text-muted; text-align: right; text-style: none; text-overflow: ellipsis; }
+#hb-hints-panel { width: 2fr; padding: 0 1; border: round $panel-lighten-1; background: $surface; }
+#hb-hints-panel .eyebrow { margin-top: 1; }
+#hb-reclaim { height: 2; margin-bottom: 1; }
+#hb-hints { height: 1fr; overflow-y: auto; }
+#hb-actions { height: 1; margin-top: 1; }
+#hb-actions Button { margin-right: 1; }
+#package-dialog { height: auto; max-height: 90%; }
+#package-description { height: auto; margin-bottom: 1; }
+#package-facts { height: auto; max-height: 16; background: $panel; padding: 0 1; margin-bottom: 1; }
+#package-facts Static { height: auto; }
+#package-status { height: auto; min-height: 1; color: $warning; margin-bottom: 1; }
+.narrow #homebrew { padding: 0 1 1 1; }
+.narrow #hb-panels { layout: vertical; height: auto; }
+.narrow #hb-packages-panel { width: 100%; height: 24; margin: 0 0 1 0; }
+.narrow #hb-hints-panel { width: 100%; height: auto; min-height: 8; }
+.narrow #hb-hints { height: auto; }
+.narrow #hb-search { width: 20; }
+.narrow .hb-hint { display: none; }
+#tool-grid.-thirds { grid-size: 3; }
+.narrow #tool-grid.-thirds { grid-size: 2; }
+
 /* ── Cleanup screens ──────────────────────────────────────────────────── */
 .page-title { height: 2; text-style: bold; color: #e1edf5; }
 #cleanup-workspace { padding: 1 2; }

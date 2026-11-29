@@ -659,3 +659,12 @@ class Host:
         if s.BatteryLifeTime != 0xFFFFFFFF and s.BatteryLifeTime > 0:
             time_left = f"{s.BatteryLifeTime // 3600}h {s.BatteryLifeTime % 3600 // 60:02d}m remaining"
         return [{"percent": percent, "status": status, "time_left": time_left}]
+
+
+def brew_executable() -> str | None:
+    """Homebrew does not run on Windows."""
+    return None
+
+
+def run_brew(brew: str, args: list[str], timeout: float | None, merge_stderr: bool = False) -> tuple[int, str]:
+    raise OSError("Homebrew is not available on Windows")

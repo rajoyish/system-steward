@@ -81,26 +81,33 @@ class UpdateDialog(ModalScreen[str]):
 class ConfirmDialog(ModalScreen[bool]):
     BINDINGS = [("escape", "cancel", "Cancel"), ("n", "cancel", "Cancel"), ("y", "confirm", "Confirm")]
 
-    def __init__(self, kind, groups, amount, checker):
+    def __init__(self, kind, groups, amount, checker, *, title=None, summary=None, warning=None, status=None,
+                 confirm_label="Permanently clear", confirm_variant="error"):
+        """``groups`` need ``label``, ``path`` and ``effect``. The keyword texts override the cleanup wording."""
         super().__init__()
         self.kind, self.groups, self.amount, self.checker = kind, groups, amount, checker
+        self.title_text = title or f"Clear {len(groups)} selected groups?"
+        self.summary = summary or f"{size_label(amount)} measured · {kind} · permanent deletion"
+        self.warning = warning or ("There is no undo. Close Adobe apps and Creative Cloud before continuing." if kind == "Adobe"
+                                   else "There is no undo. Close Chrome before continuing. Website-data groups sign you out.")
+        self.status = status or "Only the selected groups will be cleared."
+        self.confirm_label, self.confirm_variant = confirm_label, confirm_variant
         self.checking = False
 
     def compose(self):
         with Vertical(id="confirm-dialog", classes="dialog"):
             yield Label("REVIEW & CONFIRM", classes="eyebrow")
-            yield Label(f"Clear {len(self.groups)} selected groups?", classes="dialog-title")
-            yield Static(f"{size_label(self.amount)} measured · {self.kind} · permanent deletion", id="confirm-summary")
+            yield Label(self.title_text, classes="dialog-title")
+            yield Static(self.summary, id="confirm-summary")
             with VerticalScroll(id="confirm-paths"):
                 for group in self.groups:
                     yield Static(Text(f"• {group.label}\n  {pretty_path(group.path)}\n  {group.effect}\n"))
-            yield Static("There is no undo. Close Adobe apps and Creative Cloud before continuing." if self.kind == "Adobe"
-                         else "There is no undo. Close Chrome before continuing. Website-data groups sign you out.", id="confirm-warning")
-            yield Static("Only the selected groups will be cleared.", id="confirm-status")
+            yield Static(self.warning, id="confirm-warning")
+            yield Static(self.status, id="confirm-status")
             yield Static("Y confirms · Esc cancels · Enter activates the focused button", classes="confirmation-hint")
             with Horizontal(classes="dialog-actions"):
                 yield Button("Go back", id="cancel-delete")
-                yield Button("Permanently clear", variant="error", id="confirm-delete")
+                yield Button(self.confirm_label, variant=self.confirm_variant, id="confirm-delete")
 
     def on_mount(self):
         self.query_one("#cancel-delete", Button).focus()

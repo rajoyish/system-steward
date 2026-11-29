@@ -384,6 +384,8 @@ def main() -> int:
     parser.add_argument("--version", action="version", version=f"{APP_NAME} {VERSION} · by {AUTHOR}")
     parser.add_argument("path", nargs="?", type=Path, help="explore a folder instead of the system audit")
     parser.add_argument("--json", action="store_true", help="print a JSON report without opening the UI")
+    parser.add_argument("--homebrew", action="store_true",
+                        help="open the Homebrew view, or with --json report Homebrew's disk usage")
     parser.add_argument("--timeout", type=float, default=120, help="maximum seconds per location (default: 120)")
     parser.add_argument("-k", "--keep-awake", "--awake", action="store_true", help="start Keep Awake in background and exit")
     parser.add_argument("--stop-awake", action="store_true", help="stop active Keep Awake background session")
@@ -458,12 +460,17 @@ def main() -> int:
 
     if not 0 < args.timeout < float("inf"):
         parser.error("--timeout must be a finite number greater than zero")
+    if args.homebrew and args.path:
+        parser.error("--homebrew does not take a folder")
     if args.path:
         args.path = args.path.expanduser().resolve()
         if not args.path.is_dir():
             parser.error(f"not a directory: {args.path}")
     try:
-        if args.json:
+        if args.json and args.homebrew:
+            import homebrew
+            print(json.dumps(homebrew.report(args.timeout), indent=2))
+        elif args.json:
             scan = Scan(children(args.path) if args.path else audit_entries(), args.timeout)
             try:
                 scan.finished.wait()
@@ -480,7 +487,8 @@ def main() -> int:
                     raise
                 print("Install the terminal UI with ./setup, then run ./system-steward", file=sys.stderr)
                 return 1
-            app = SystemStewardApp(root=args.path, timeout=args.timeout, check_updates=True)
+            app = SystemStewardApp(root=args.path, timeout=args.timeout, check_updates=True,
+                                   view="homebrew" if args.homebrew else None)
             app.run()
             if app.pending_update is not None:
                 import updater

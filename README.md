@@ -115,6 +115,8 @@ pwsh -File .\system-steward.ps1 --version
 ./system-steward ~/Downloads
 ./system-steward --json ~/sites > report.json
 ./system-steward --timeout 30 ~/Downloads
+./system-steward --homebrew                      # open the Homebrew view
+./system-steward --homebrew --json > brew.json   # Homebrew disk usage as JSON
 ./system-steward --version
 ```
 
@@ -123,6 +125,11 @@ Without a folder argument, the app audits common Chrome, Adobe, developer, proje
 ## What you can do
 
 - **Explore storage:** browse folders by size, filter paths, inspect details, and export measurements as JSON. Windows measures in-process with `os.scandir` (the full audit takes a couple of seconds); macOS uses `du`.
+- **Homebrew (macOS):** press **3** to see what Homebrew takes and keep it tidy. The prefix comes from `brew --prefix`, so Apple-silicon (`/opt/homebrew`) and Intel (`/usr/local`) Macs both work. Without Homebrew, or on Windows, the view says so instead.
+  - **Overview:** cards for the total, formulae (`Cellar`), casks (`Caskroom`) and the download cache, beside a donut chart of how they split.
+  - **Largest 15:** a sortable, searchable table of the biggest formulae and casks. A green **↑ 1.2.3** badge marks a newer version, **dep** marks a formula another formula needs (`brew leaves`), and **⚑** marks a pinned formula. Press **Enter** on a row for its description, homepage, dependencies and what uses it, then upgrade or uninstall it from there.
+  - **Worth a look:** an estimate of the reclaimable space, plus the download cache, old versions `brew cleanup` would remove, several versions of one formula side by side (with `brew uses --installed` showing which ones nothing depends on), dependencies `brew autoremove` would remove, background `brew services` that are running or failed, and available updates.
+  - **Actions:** **Clean cache** (`brew cleanup --prune=all`), **Remove unused** (`brew autoremove`), **Upgrade all** (`brew upgrade`, which skips pinned formulae), and per-package upgrade and uninstall. All of these ask for confirmation first and show what changes. **Check updates** runs `brew update` and **Doctor** shows `brew doctor`. Commands that change packages are never cut off by `--timeout`, and quitting waits for them to finish.
 - **Monitor your system:** view live CPU load, physical RAM usage, drive volumes, network rates, battery status, top processes, hardware model, and uptime. Windows readings come from Win32 APIs via `ctypes` with no helper processes; macOS uses Mach APIs and bundled tools.
 - **Review cleanup:** inspect Chrome and Adobe caches, temporary files, user caches and logs, generated developer artifacts (`node_modules`, `.venv`, `target`, `dist`, `build`), and downloaded installers (`.exe`, `.msi`, `.iso` on Windows; `.dmg`, `.pkg`, `.iso` on macOS).
 - **Remove applications (macOS):** review `.app` bundles and user data matched to their bundle identifiers. Not offered on Windows.
@@ -147,8 +154,9 @@ The **Explore** category tabs sit above the storage table. Click a category or f
 | Backspace | Return to the previous folder |
 | Tab / Shift-Tab | Move focus |
 | / | Filter by name or path; Enter finishes typing |
-| s | Switch between size and name sorting |
-| r | Rescan |
+| s | Switch between size and name sorting (Storage and Homebrew) |
+| 1 / 2 / 3 | Dashboard / Storage / Homebrew |
+| r | Rescan (in the Homebrew view: measure again) |
 | e | Export measurements to `system-steward-report-*.json` in the working directory |
 | c | Preview Chrome cleanup |
 | a | Preview Adobe cleanup; g opens its purge guide |

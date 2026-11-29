@@ -1,4 +1,4 @@
-"""Main System Steward application: a live dashboard and a storage explorer, plus tool launchers."""
+"""Main System Steward application: a live dashboard, a storage explorer and Homebrew usage, plus tool launchers."""
 import asyncio
 import datetime
 import json
@@ -17,8 +17,22 @@ from textual.theme import Theme
 from textual.widgets import Button, ContentSwitcher, DataTable, Footer, Input, Label, ProgressBar, Static, Tab, Tabs
 
 from app_identity import APP_NAME, AUTHOR, BRAND, VERSION
-from dashboard import (BAD, CLEANUP_TOOLS, DIM, GOOD, INFO, METRICS, MUTED, TOOLS, WARN, DashboardCard, DashboardView,
-                       meter, metric_cards)
+from dashboard import (
+    BAD,
+    CLEANUP_TOOLS,
+    DIM,
+    GOOD,
+    INFO,
+    METRICS,
+    MUTED,
+    TOOLS,
+    VIEW_TOOLS,
+    WARN,
+    DashboardCard,
+    DashboardView,
+    meter,
+    metric_cards,
+)
 from keep_awake import AwakeSession
 from keep_awake_tui import KeepAwakeScreen
 from maintenance_tui import MaintenanceConfirm, MaintenanceScreen
@@ -27,14 +41,15 @@ from system_status import SystemSampler
 from system_steward import GROUP_ICONS, GROUPS, Scan, audit_entries, children, clean, entry_icon, report, size_label
 from tui.cleanup_screen import CleanupScreen
 from tui.dialogs import InfoDialog, UpdateDialog, display_path
+from tui.homebrew_view import HomebrewView
 import updater
 
 # While a scan runs, re-sort the storage table at most this often (seconds); values update every tick.
 ORDER_INTERVAL = 1.0
 # Stylesheet lives at the project root; Textual resolves relative CSS paths against this file.
 STYLESHEET = Path(__file__).resolve().parent.parent / "system_steward.tcss"
-# Main-screen actions that only make sense in the storage view (hidden from the footer elsewhere).
-STORAGE_ACTIONS = ("sort", "export", "back", "category", "escape")
+# Main-screen actions that only make sense in some views (hidden from the footer elsewhere).
+VIEW_ACTIONS = {"storage": ("sort", "export", "back", "category", "escape"), "homebrew": ("sort", "escape")}
 BASE_ACTIONS = ("search", "rescan", "sort", "back", "chrome", "adobe", "maintenance", "keep_awake", "dashboard",
                 "export", "help", "view", "category", "escape")
 METRIC_HINTS = {"resource": "m", "awake": "k"}
@@ -50,6 +65,7 @@ class SystemStewardApp(App):
     SUB_TITLE = f"by {AUTHOR}"
     CSS_PATH = STYLESHEET
     BINDINGS = [Binding("1", "view('dashboard')", "Dashboard"), Binding("2", "view('storage')", "Storage"),
+                Binding("3", "view('homebrew')", "Homebrew"),
                 Binding("d", "dashboard", "Switch view", show=False),
                 Binding("/", "search", "Search"), Binding("s", "sort", "Sort"), Binding("e", "export", "Export"),
                 Binding("backspace", "back", "Up"), Binding("escape", "escape", "Back", show=False),
@@ -61,7 +77,7 @@ class SystemStewardApp(App):
                 Binding("k", "keep_awake", "Keep awake", show=False),
                 Binding("?", "help", "Help"), Binding("q", "quit", "Quit"), Binding("ctrl+c", "quit", "Quit", show=False)]
 
-    def __init__(self, root=None, timeout=120, home=None, check_updates=False):
+    def __init__(self, root=None, timeout=120, home=None, check_updates=False, view=None):
         super().__init__()
         self.root, self.timeout, self.home = root, timeout, home
         self.check_updates = check_updates
@@ -78,7 +94,7 @@ class SystemStewardApp(App):
         self.order_stale = False
         self.active_path = None
         self.show_footprint = True
-        self.view = "storage" if root else "dashboard"
+        self.view = view or ("storage" if root else "dashboard")
         self.dashboard_sampling = False
         self.dashboard_sampler = SystemSampler()
         self.dashboard_sample = None
@@ -101,11 +117,12 @@ class SystemStewardApp(App):
                 yield brand
                 yield Label(f"by {AUTHOR}", id="author")
             yield Tabs(Tab("Dashboard  1", id="view-dashboard"), Tab("Storage  2", id="view-storage"),
-                       active=f"view-{self.view}", id="views")
+                       Tab("Homebrew  3", id="view-homebrew"), active=f"view-{self.view}", id="views")
             yield Button("◷ Keep awake", id="keep-awake", compact=True)
         with ContentSwitcher(id="view-switcher", initial=self.view):
             yield from self.compose_dashboard()
             yield from self.compose_storage()
+            yield HomebrewView(self.timeout, id="homebrew")
         yield Static("Enlarge the terminal to at least 64 × 22.", id="too-small")
         yield Footer()
 
@@ -130,8 +147,10 @@ class SystemStewardApp(App):
             with Horizontal(classes="section-heading"):
                 yield Label("TOOLS", classes="eyebrow")
                 yield Static("Every tool previews its changes before anything is removed.", classes="section-note")
-            with Grid(id="tool-grid", classes="card-grid"):
-                for key, title, description, hint in CLEANUP_TOOLS:
+            # Nine cards (macOS) sit better in three columns than as two rows of four and one stray card.
+            count = len(CLEANUP_TOOLS) + len(VIEW_TOOLS) + len(TOOLS)
+            with Grid(id="tool-grid", classes="card-grid" + (" -thirds" if count % 4 and not count % 3 else "")):
+                for key, title, description, hint in CLEANUP_TOOLS + VIEW_TOOLS:
                     yield DashboardCard(title, description, id=f"tool-{key}", classes="feature-card", key_hint=hint)
                 for key, title, description in TOOLS:
                     yield DashboardCard(title, description, id=f"tool-{key}", classes="feature-card")
@@ -214,6 +233,12 @@ class SystemStewardApp(App):
             self.query_one("#metric-disk").focus()
             self.refresh_dashboard()
             self.painted.pop("storage-breakdown", None)
+        elif name == "homebrew":
+            homebrew = self.query_one(HomebrewView)
+            homebrew.focus_table(scroll_visible=False)  # keep the summary cards in view
+            if not homebrew.loaded:
+                homebrew.load()
+            homebrew.signature = None
         else:
             self.query_one("#files", DataTable).focus()
         self.refresh_bindings()
@@ -477,11 +502,17 @@ class SystemStewardApp(App):
         self.query_one("#files", DataTable).focus()
 
     def action_search(self):
+        if self.view == "homebrew":
+            self.query_one(HomebrewView).focus_search()
+            return
         if self.view != "storage":
             self.action_view("storage")
         self.query_one("#search", Input).focus()
 
     def action_escape(self):
+        if self.view == "homebrew":
+            self.query_one(HomebrewView).escape()
+            return
         search = self.query_one("#search", Input)
         if self.focused is search or search.value:
             search.value = ""
@@ -501,12 +532,18 @@ class SystemStewardApp(App):
 
     @on(Button.Pressed, "#rescan")
     def action_rescan(self):
+        if self.view == "homebrew":
+            self.query_one(HomebrewView).load()
+            return
         self.refresh_storage()
         if self.view == "dashboard":
             self.refresh_dashboard()
 
     @on(Button.Pressed, "#sort")
     def action_sort(self):
+        if self.view == "homebrew":
+            self.query_one(HomebrewView).toggle_sort()
+            return
         self.by_size = not self.by_size
         self.query_one("#sort", Button).label = "Sort: size" if self.by_size else "Sort: name"
         self.tick()
@@ -634,6 +671,8 @@ class SystemStewardApp(App):
             self.action_chrome()
         elif key == "adobe":
             self.action_adobe()
+        elif key == "homebrew":
+            self.action_view("homebrew")
         else:
             self.open_system_tool(key)
 
@@ -677,8 +716,8 @@ class SystemStewardApp(App):
     def action_help(self):
         self.push_screen(InfoDialog(f"{APP_NAME} {VERSION} · by {AUTHOR}",
             "VIEWS\n"
-            "1 / 2             Dashboard / Storage (or click the tabs at the top)\n"
-            "d                 Switch between the two views\n"
+            "1 / 2 / 3         Dashboard / Storage / Homebrew (or click the tabs at the top)\n"
+            "d                 Switch between Dashboard and Storage\n"
             "Tab / Shift-Tab   Move between controls\n\n"
             "DASHBOARD\n"
             "Arrow keys        Move between cards\n"
@@ -691,6 +730,17 @@ class SystemStewardApp(App):
             "[ / ]             Previous / next category\n"
             "/                 Search (Esc clears it)\n"
             "s · r · e         Sort · Rescan · Export JSON\n\n"
+            "HOMEBREW\n"
+            "↑ / ↓             Select a formula or cask\n"
+            "Enter             Details: description, dependencies, what uses it; upgrade or uninstall\n"
+            "s / click header  Sort by size or name / by that column\n"
+            "/                 Search (Esc clears it)\n"
+            "r                 Measure again\n"
+            "Clean cache       brew cleanup --prune=all, after you confirm\n"
+            "Remove unused     brew autoremove, after you confirm\n"
+            "Upgrade all       brew upgrade, after you confirm (pinned formulae are skipped)\n"
+            "Check updates     brew update, then measure again · Doctor runs brew doctor\n"
+            "↑ 1.2.3           A newer version is available · dep: another formula needs it · ⚑ pinned\n\n"
             "TOOLS (from anywhere)\n"
             f"c / a             Chrome / Adobe cleanup\nm                 System status & maintenance\nk                 Keep Awake ({TEXT.keep_awake_engine})\n"
             "q                 Quit, or leave a tool screen (also Esc)\n\n"
@@ -705,7 +755,8 @@ class SystemStewardApp(App):
     def check_action(self, action, parameters):
         if len(self.screen_stack) > 1 and action in BASE_ACTIONS:
             return False
-        if action in STORAGE_ACTIONS and self.view != "storage":
+        restricted = {name for names in VIEW_ACTIONS.values() for name in names}
+        if action in restricted and action not in VIEW_ACTIONS.get(self.view, ()):
             return False
         if action == "view" and parameters and parameters[0] == self.view:
             return None  # shown, dimmed: already here
@@ -717,6 +768,9 @@ class SystemStewardApp(App):
         screen = self.screen
         if isinstance(screen, MaintenanceScreen) and screen.busy:
             self.notify("Wait for maintenance to finish before quitting.", severity="warning")
+            return
+        if len(self.screen_stack) == 1 and self.query_one(HomebrewView).busy:
+            self.notify("Wait for the brew command to finish before quitting.", severity="warning")
             return
         if isinstance(screen, CleanupScreen) and screen.job and not screen.job.done.is_set():
             self.notify("Use Stop after current item before quitting.", severity="warning")
@@ -740,3 +794,5 @@ class SystemStewardApp(App):
         if not (self.awake.running and getattr(self.awake, "background", False)):
             await asyncio.to_thread(self.awake.stop)
         await self.pause_scan()
+        for view in self.query(HomebrewView):
+            await view.close()

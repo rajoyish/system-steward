@@ -42,6 +42,13 @@ CLEANUP_TOOLS = (("chrome", "Chrome cleanup", "Browser caches and site data", "c
                  ("adobe", "Adobe caches", "Media and app caches", "a"))
 
 
+def view_tools(platform=None):
+    """Cards that open another main view: (key, title, description, key hint). Homebrew is not on Windows."""
+    if (platform or sys.platform) == "win32":
+        return ()
+    return (("homebrew", "Homebrew", "Formulae, casks and downloads", "3"),)
+
+
 def metrics(platform=None):
     """Stat tiles: (key, title, fallback caption, tooltip)."""
     windows = (platform or sys.platform) == "win32"
@@ -62,6 +69,7 @@ def metrics(platform=None):
 
 
 TOOLS = tools()
+VIEW_TOOLS = view_tools()
 METRICS = metrics()
 
 

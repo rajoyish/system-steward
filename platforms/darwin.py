@@ -85,3 +85,45 @@ class Host:
         finally:
             task = ctypes.c_uint.in_dll(self.lib, "mach_task_self_").value
             self.lib.mach_port_deallocate(task, host)
+
+
+# Homebrew installs `brew` here on Apple silicon, Intel Macs and Linux. Apps launched from Finder or
+# the Dock may not have Homebrew on PATH, so these are checked after PATH. They only locate `brew`;
+# the prefix always comes from `brew --prefix`.
+BREW_LOCATIONS = ("/opt/homebrew/bin/brew", "/usr/local/bin/brew", "/home/linuxbrew/.linuxbrew/bin/brew")
+# Keep brew quiet and fast: no auto-update before a command, no hints, no colour or emoji to parse.
+BREW_ENV = {"HOMEBREW_NO_AUTO_UPDATE": "1", "HOMEBREW_NO_ENV_HINTS": "1", "HOMEBREW_NO_COLOR": "1",
+            "HOMEBREW_NO_EMOJI": "1", "NO_COLOR": "1"}
+
+
+def brew_executable() -> str | None:
+    """Path to Homebrew's `brew`, or None when Homebrew is not installed."""
+    import shutil
+    found = shutil.which("brew")
+    if found:
+        return found
+    return next((path for path in BREW_LOCATIONS if os.access(path, os.X_OK)), None)
+
+
+def run_brew(brew: str, args: list[str], timeout: float | None, merge_stderr: bool = False) -> tuple[int, str]:
+    """Run `brew args` and return (exit code, output). Kills brew and its Ruby child on timeout.
+
+    ``timeout`` None waits as long as brew needs: commands that change packages must not be killed
+    half-way. ``merge_stderr`` includes brew's warnings (``brew doctor`` writes them to stderr).
+    Raises ``OSError`` when brew cannot start and ``TimeoutError`` when it takes longer than ``timeout``.
+    """
+    import subprocess
+    process = subprocess.Popen([brew, *args], stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT if merge_stderr else subprocess.DEVNULL,
+                               stdin=subprocess.DEVNULL, text=True, errors="replace",
+                               env={**os.environ, **BREW_ENV}, start_new_session=True)
+    try:
+        output, _ = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except OSError:
+            process.kill()
+        process.communicate()
+        raise TimeoutError(f"brew {' '.join(args)} took longer than {timeout:g}s") from None
+    return process.returncode, output

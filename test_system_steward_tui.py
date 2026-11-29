@@ -1,6 +1,7 @@
 """Textual integration tests; all deletions use temporary fake Library folders."""
 import asyncio
 from pathlib import Path
+import sys
 import tempfile
 import time
 import unittest
@@ -13,6 +14,9 @@ from cleanup_selection import cleanup_groups, selection_plan
 import steward_test_env  # noqa: F401 - isolates the Keep Awake state folder
 from system_steward import Entry
 from system_steward_tui import CleanupScreen, ConfirmDialog, InfoDialog, SystemStewardApp
+from test_homebrew import FakeHomebrew
+from tui.homebrew_dialogs import PackageDialog
+from tui.homebrew_view import HomebrewCard, HomebrewView
 
 
 class SelectionTests(unittest.TestCase):
@@ -265,6 +269,237 @@ class UITests(unittest.IsolatedAsyncioTestCase):
                 await pilot.pause()
                 self.assertTrue(button.disabled)
                 await pilot.press("escape")
+
+
+class HomebrewUITests(unittest.IsolatedAsyncioTestCase):
+    """The Homebrew view against a fake `brew` (see test_homebrew.FakeHomebrew)."""
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.home = Path(self.temp.name).resolve() / "home"
+        self.home.mkdir()
+
+    async def wait_for(self, pilot, condition, timeout=15):
+        deadline = asyncio.get_running_loop().time() + timeout
+        while not condition() and asyncio.get_running_loop().time() < deadline:
+            await pilot.pause(.05)
+        self.assertTrue(condition(), "Timed out waiting for UI state")
+        await pilot.pause(.05)
+
+    def fake(self, **kwargs):
+        return FakeHomebrew(Path(self.temp.name) / "brew", **kwargs)
+
+    @staticmethod
+    def ready(view):
+        return view.facts is not None and view.scan is not None and view.scan.finished.is_set() and not view.busy
+
+    def app(self, **kwargs):
+        return SystemStewardApp(home=self.home, timeout=10, **kwargs)
+
+    @unittest.skipIf(sys.platform == "win32", "the fake brew is a POSIX shell script")
+    async def test_view_measures_sorts_searches_and_refreshes(self):
+        fake = self.fake(delays={"--prefix": .4, "cleanup -n": 1})
+        app = self.app()
+        with fake.patch():
+            async with app.run_test(size=(140, 48)) as pilot:
+                view = app.query_one(HomebrewView)
+                self.assertFalse(view.loaded)  # nothing runs brew until the view is opened
+                await pilot.press("3")
+                self.assertEqual(app.view, "homebrew")
+                self.assertTrue(app.query_one("#homebrew").display)
+                self.assertEqual(app.query_one("#views", Tabs).active, "view-homebrew")
+                # Placeholders while brew answers, then each card fills before the slower facts arrive.
+                self.assertTrue(all(card.value.loading for card in app.query(HomebrewCard)))
+                await self.wait_for(pilot, lambda: view.scan is not None and view.scan.finished.is_set()
+                                    and not any(card.value.loading for card in app.query(HomebrewCard)))
+                self.assertIsNone(view.facts)
+                self.assertIn("Asking Homebrew", str(app.query_one("#hb-hints").render()))
+                await self.wait_for(pilot, lambda: self.ready(view))
+                cache = app.query_one("#hb-card-cache", HomebrewCard)
+                self.assertIn("KiB", str(cache.value.render()))
+                self.assertIn(str(fake.cache.name), str(cache.query_one(".hb-card-path").render()))
+                table = app.query_one("#hb-table", DataTable)
+                self.assertEqual(table.row_count, 5)
+                self.assertEqual(view.rows[0], "cask:firefox")  # largest first
+                hints = str(app.query_one("#hb-hints").render())
+                for text in ("Download cache", "old version", "2 python versions", "nothing depends on python@3.12",
+                             "libunused"):
+                    self.assertIn(text, hints)
+                # s switches between size and name order, like the Storage view.
+                await pilot.press("s")
+                await pilot.pause()
+                self.assertEqual(view.rows, ["cask:firefox", "formula:libunused", "formula:python@3.12",
+                                             "formula:python@3.13", "formula:wget"])
+                self.assertIn("name", str(app.query_one("#hb-sort", Button).label))
+                await pilot.press("s")
+                await pilot.pause()
+                self.assertEqual(view.rows[:2], ["cask:firefox", "formula:python@3.13"])
+                # / searches; Esc clears.
+                await pilot.press("/")
+                self.assertIs(app.focused, app.query_one("#hb-search", Input))
+                await pilot.press(*"python")
+                await self.wait_for(pilot, lambda: table.row_count == 2)
+                await pilot.press("escape")
+                await self.wait_for(pilot, lambda: table.row_count == 5)
+                self.assertEqual(app.query_one("#hb-search", Input).value, "")
+                # Header clicks sort by that column; a second click reverses it.
+                view.post_message(DataTable.HeaderSelected(table, table.ordered_columns[1].key, 1, table.ordered_columns[1].label))
+                await self.wait_for(pilot, lambda: view.sort_key == "kind" and view.rows[0] == "cask:firefox")
+                # r measures again.
+                calls = len(fake.calls())
+                await pilot.press("r")
+                await self.wait_for(pilot, lambda: len(fake.calls()) > calls and self.ready(view))
+                await pilot.press("?")
+                self.assertIn("HOMEBREW", app.screen.content)
+                await pilot.press("escape")
+
+    @unittest.skipIf(sys.platform == "win32", "the fake brew is a POSIX shell script")
+    async def test_cleanup_actions_confirm_first_then_run_and_refresh(self):
+        fake = self.fake()
+        app = self.app(view="homebrew")
+        with fake.patch():
+            async with app.run_test(size=(140, 48)) as pilot:
+                view = app.query_one(HomebrewView)
+                await self.wait_for(pilot, lambda: self.ready(view))
+                clean = app.query_one("#hb-clean", Button)
+                remove = app.query_one("#hb-autoremove", Button)
+                self.assertFalse(clean.disabled)
+                self.assertFalse(remove.disabled)
+                self.assertIn("Clean cache ·", str(clean.label))
+                await pilot.click("#hb-clean")
+                dialog = app.screen
+                self.assertIsInstance(dialog, ConfirmDialog)
+                self.assertIn("brew cleanup --prune=all", str(dialog.query_one(".dialog-title").render()))
+                self.assertIn("Frees ~", str(dialog.query_one("#confirm-summary").render()))
+                self.assertEqual(app.focused.id, "cancel-delete")
+                await pilot.press("enter")  # Cancel is focused: Enter never runs anything
+                self.assertNotIn("cleanup --prune=all", fake.calls())
+                await pilot.click("#hb-autoremove")
+                self.assertIn("Uninstall 1 unused formula", str(app.screen.query_one(".dialog-title").render()))
+                self.assertIn("libunused", str(app.screen.query_one("#confirm-paths Static").render()))
+                await pilot.press("y")
+                await self.wait_for(pilot, lambda: "autoremove" in fake.calls() and self.ready(view))
+                self.assertEqual(fake.calls().count("--prefix"), 2)  # refreshed afterwards
+                await pilot.click("#hb-clean")
+                await pilot.press("y")
+                await self.wait_for(pilot, lambda: "cleanup --prune=all" in fake.calls() and self.ready(view))
+                self.assertEqual(fake.calls().count("--prefix"), 3)
+
+    @unittest.skipIf(sys.platform == "win32", "the fake brew is a POSIX shell script")
+    async def test_empty_cache_and_small_terminal(self):
+        fake = self.fake(cache="empty", cleanup="", autoremove="", uses={"python@3.12": "", "python@3.13": ""})
+        app = self.app()
+        with fake.patch():
+            async with app.run_test(size=(80, 24)) as pilot:
+                await pilot.press("1")
+                app.query_one("#tool-homebrew").focus()  # the dashboard card opens the view, like the other tools
+                await pilot.press("enter")
+                view = app.query_one(HomebrewView)
+                await self.wait_for(pilot, lambda: app.view == "homebrew" and self.ready(view))
+                self.assertEqual(str(app.query_one("#hb-card-cache", HomebrewCard).value.render()), "0 B")
+                self.assertTrue(app.query_one("#hb-clean", Button).disabled)
+                self.assertTrue(app.query_one("#hb-autoremove", Button).disabled)
+                self.assertNotIn("Download cache", str(app.query_one("#hb-hints").render()))
+                # Two cards per row and nothing wider than the terminal.
+                cards = list(app.query(HomebrewCard))
+                self.assertEqual(cards[0].region.y, cards[1].region.y)
+                self.assertGreater(cards[2].region.y, cards[0].region.y)
+                for widget in [*cards, app.query_one("#hb-table"), app.query_one("#hb-split-panel")]:
+                    self.assertLessEqual(widget.region.right, 80)
+                self.assertLessEqual(sum(column.get_render_width(app.query_one("#hb-table", DataTable))
+                                         for column in app.query_one("#hb-table", DataTable).ordered_columns), 76)
+
+    @unittest.skipIf(sys.platform == "win32", "the fake brew is a POSIX shell script")
+    async def test_updates_details_upgrade_uninstall_update_and_doctor(self):
+        fake = self.fake(pinned="python@3.13")
+        app = self.app(view="homebrew")
+        with fake.patch():
+            async with app.run_test(size=(140, 48)) as pilot:
+                view = app.query_one(HomebrewView)
+                await self.wait_for(pilot, lambda: self.ready(view))
+                table = app.query_one("#hb-table", DataTable)
+                cells = {key: table.get_row(key) for key in view.rows}
+                self.assertIn("↑ 131.0", cells["cask:firefox"][2].plain)  # update badge
+                self.assertIn("↑", cells["formula:wget"][2].plain)
+                self.assertNotIn("↑", cells["formula:libunused"][2].plain)
+                self.assertIn("⚑", cells["formula:python@3.13"][0].plain)  # pinned
+                self.assertIn("2 UPDATES", str(app.query_one("#hb-table-title").render()))
+                hints = str(app.query_one("#hb-hints").render())
+                self.assertIn("2 newer versions available", hints)
+                self.assertIn("1 background service running", hints)
+                self.assertIn("Reclaimable", str(app.query_one("#hb-reclaim").render()))
+                self.assertIn("Formulae", str(app.query_one("#hb-legend").render()))
+                # Enter opens the details; uninstall asks first, then runs and refreshes.
+                table.focus()
+                table.move_cursor(row=view.rows.index("formula:libunused"))
+                await pilot.press("enter")
+                await self.wait_for(pilot, lambda: isinstance(app.screen, PackageDialog) and app.screen.info is not None)
+                self.assertIn("Unused lib", str(app.screen.query_one("#package-description").render()))
+                self.assertTrue(app.screen.query_one("#package-upgrade", Button).disabled)  # already current
+                await pilot.press("x")
+                self.assertIsInstance(app.screen, ConfirmDialog)
+                self.assertIn("Uninstall libunused?", str(app.screen.query_one(".dialog-title").render()))
+                await pilot.press("escape")
+                self.assertNotIn("uninstall --formula libunused", fake.calls())
+                await pilot.press("enter")
+                await self.wait_for(pilot, lambda: isinstance(app.screen, PackageDialog) and app.screen.info is not None)
+                await pilot.press("x")
+                await pilot.press("y")
+                await self.wait_for(pilot, lambda: "uninstall --formula libunused" in fake.calls() and self.ready(view))
+                # Upgrading one package from its details.
+                table.move_cursor(row=view.rows.index("formula:wget"))
+                await pilot.press("enter")
+                await self.wait_for(pilot, lambda: isinstance(app.screen, PackageDialog) and app.screen.info is not None)
+                self.assertIn("1.25.0", str(app.screen.query_one("#package-upgrade", Button).label))
+                self.assertIn("Internet file retriever", str(app.screen.query_one("#package-description").render()))
+                await pilot.press("u")
+                self.assertIn("Upgrade wget to 1.25.0?", str(app.screen.query_one(".dialog-title").render()))
+                await pilot.press("y")
+                await self.wait_for(pilot, lambda: "upgrade --formula wget" in fake.calls() and self.ready(view))
+                # Upgrade all lists what changes and names the pinned formula it skips.
+                await pilot.click("#hb-upgrade")
+                self.assertIsInstance(app.screen, ConfirmDialog)
+                paths = " ".join(str(item.render()) for item in app.screen.query("#confirm-paths Static"))
+                self.assertIn("firefox 120.0 → 131.0", paths)
+                await pilot.press("y")
+                await self.wait_for(pilot, lambda: "upgrade" in fake.calls() and self.ready(view))
+                # Check updates runs brew update straight away (it only refreshes package data).
+                await pilot.click("#hb-update")
+                await self.wait_for(pilot, lambda: "update" in fake.calls() and self.ready(view))
+                await pilot.click("#hb-doctor")
+                await self.wait_for(pilot, lambda: isinstance(app.screen, InfoDialog))
+                self.assertIn("ready to brew", app.screen.content)
+                await pilot.press("escape")
+
+    @unittest.skipIf(sys.platform == "win32", "the fake brew is a POSIX shell script")
+    async def test_quit_waits_for_a_running_brew_command(self):
+        fake = self.fake(delays={"update": 2})
+        app = self.app(view="homebrew")
+        with fake.patch():
+            async with app.run_test(size=(140, 48)) as pilot:
+                view = app.query_one(HomebrewView)
+                await self.wait_for(pilot, lambda: self.ready(view))
+                await pilot.click("#hb-update")
+                await self.wait_for(pilot, lambda: view.busy)
+                await pilot.press("q")
+                await pilot.pause()
+                self.assertTrue(app.is_running)
+                await self.wait_for(pilot, lambda: self.ready(view))
+
+    async def test_missing_homebrew_and_windows_show_an_empty_state(self):
+        for patcher, title in ((patch("homebrew.brew_executable", return_value=None), "isn't installed"),
+                               (patch("homebrew.IS_WINDOWS", True), "isn't available on Windows")):
+            with self.subTest(title=title), patcher:
+                app = self.app(view="homebrew")
+                async with app.run_test(size=(100, 30)) as pilot:
+                    view = app.query_one(HomebrewView)
+                    await self.wait_for(pilot, lambda view=view: view.unavailable is not None)
+                    self.assertTrue(app.query_one("#hb-empty").display)
+                    self.assertFalse(app.query_one("#hb-content").display)
+                    self.assertIn(title, str(app.query_one("#hb-empty-title").render()))
+                    await pilot.press("r", "s", "/")  # every key stays harmless
+                    await self.wait_for(pilot, lambda view=view: view.unavailable is not None)
+                    self.assertTrue(app.query_one("#hb-empty").display)
 
 
 if __name__ == "__main__":
