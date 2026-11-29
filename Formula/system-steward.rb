@@ -2,8 +2,8 @@
 class SystemSteward < Formula
   desc "Terminal app for storage analysis, cleanup and system maintenance on macOS and Windows"
   homepage "https://rajoyish.github.io/system-steward/"
-  url "https://github.com/rajoyish/system-steward/releases/download/v3.0.4/system-steward-3.0.4.tar.gz"
-  sha256 "17e6dad522cbb7030636b2f43309d07811fd69d4758e990f111ef1e7fae7e49a"
+  url "https://github.com/rajoyish/system-steward/releases/download/v3.0.5/system-steward-3.0.5.tar.gz"
+  sha256 "f0b2bd1cb57811f8733ff1e72e88b6b09661d0e1ae50d094792865f60d2d5c7d"
   license "MIT"
 
   # Homebrew's Python bottles can be built against a newer libexpat than the running macOS ships
